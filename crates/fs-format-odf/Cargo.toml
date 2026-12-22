@@ -14,7 +14,7 @@ pedantic = { level = "warn", priority = -1 }
 
 [dependencies]
 # The `Format` trait, `FormatProblem`, `Reading`, `Made`, `LeftOut`, `ReadLimits` (the released object layer).
-fs-kernel-interfaces = { version = "0.8.0", registry = "freesynergy" }
+fs-kernel-interfaces = { version = "0.8.6", registry = "freesynergy" }
 # The declaration of a package (`FormatSpec`).
 fs-kernel-formats = { version = "0.8.0", registry = "freesynergy" }
 # The archive is checked by us BEFORE the foreign converter sees a byte: only the central directory is read (no unpacking).
@@ -24,4 +24,4 @@ ferrodoc = { version = "=1.0.1", default-features = false, features = ["odt", "m
 
 [dev-dependencies]
 zip = { version = "2", default-features = false, features = ["deflate"] }
-fs-kernel-interfaces = { version = "0.8.0", registry = "freesynergy", features = ["conformance"] }
+fs-kernel-interfaces = { version = "0.8.6", registry = "freesynergy", features = ["conformance"] }
