@@ -16,6 +16,11 @@ pub const LOSES: [&str; 3] = [
     "embedded objects and pictures",
 ];
 
+/// Whether the package runs sealed (no store, no network, no files of its own). It does NOT: it runs unsealed in the process of whoever
+/// calls it, kept in bounds by [`check`](crate::archive::check) and nothing else; the host that runs it says where it runs. Silence is not
+/// enough (format cut A2), so it is said here and in the README; the declaration has no field for it yet (card).
+pub const SEALED: bool = false;
+
 /// The declaration of the package.
 ///
 /// # Panics

@@ -145,3 +145,55 @@ fn every_refusal_is_a_word_and_the_bounds_are_too_large_not_broken() {
         FormatProblem::Broken("odf-xml-declaration".into())
     );
 }
+
+/// The position of the last occurrence of `needle` in `hay`.
+fn last(hay: &[u8], needle: &[u8]) -> usize {
+    hay.windows(needle.len())
+        .rposition(|w| w == needle)
+        .expect("the name stands in the archive")
+}
+
+#[test]
+fn a_lying_size_in_the_central_directory_is_refused() {
+    let noisy: Vec<u8> = (0..5000_u32)
+        .map(|i| u8::try_from(i * 7919 % 251).unwrap())
+        .collect();
+    let mut data = zip_of(&ok_parts(&[("big.bin", &noisy)]));
+    // the central header of `big.bin`: signature, then the uncompressed size at offset 24 of the header
+    let at = last(&data, b"PK\x01\x02");
+    let name_at = last(&data, b"big.bin");
+    assert!(at < name_at);
+    data[at + 24..at + 28].copy_from_slice(&100_u32.to_le_bytes());
+    assert_eq!(check(&data, &limits()), Err(Refusal::SizeLies));
+}
+
+#[test]
+fn two_entries_with_one_name_are_refused() {
+    let mut data = zip_of(&ok_parts(&[("a.xml", b"<a/>"), ("b.xml", b"<b/>")]));
+    while let Some(at) = data.windows(5).position(|w| w == b"b.xml") {
+        data[at] = b'a';
+    }
+    assert_eq!(check(&data, &limits()), Err(Refusal::DuplicateName));
+}
+
+#[test]
+fn a_name_that_differs_between_the_two_headers_is_refused() {
+    let mut data = zip_of(&ok_parts(&[("b.xml", b"<b/>")]));
+    let central = last(&data, b"b.xml");
+    data[central] = b'c';
+    assert_eq!(check(&data, &limits()), Err(Refusal::NameMismatch));
+}
+
+#[test]
+fn a_utf16_part_and_a_doctype_in_the_manifest_are_refused() {
+    let utf16: Vec<u8> = "<!DOCTYPE a>"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let data = zip_of(&ok_parts(&[("content2.xml", &utf16)]));
+    assert_eq!(check(&data, &limits()), Err(Refusal::XmlNotUtf8));
+    let latin = zip_of(&ok_parts(&[("a.xml", &[b'<', b'a', 0xe9, b'/', b'>'])]));
+    assert_eq!(check(&latin, &limits()), Err(Refusal::XmlNotUtf8));
+    let manifest = zip_of(&ok_parts(&[("META-INF/manifest.xml", b"<!DOCTYPE m><m/>")]));
+    assert_eq!(check(&manifest, &limits()), Err(Refusal::XmlDeclaration));
+}

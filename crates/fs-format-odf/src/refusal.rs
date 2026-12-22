@@ -23,6 +23,14 @@ pub enum Refusal {
     NestedArchive,
     /// A part of the document declares a document type or an entity.
     XmlDeclaration,
+    /// An entry holds another number of bytes than its header declares (a lying header).
+    SizeLies,
+    /// Two entries carry the same name (two readers may pick different ones).
+    DuplicateName,
+    /// The name in the local header is not the name in the central directory.
+    NameMismatch,
+    /// An XML part is not UTF-8 (or holds a NUL byte, as UTF-16 does).
+    XmlNotUtf8,
     /// The converter could not read the document.
     Unreadable,
 }
@@ -40,6 +48,10 @@ impl Refusal {
             Self::PathOutside => "odf-path-outside",
             Self::NestedArchive => "odf-nested-archive",
             Self::XmlDeclaration => "odf-xml-declaration",
+            Self::SizeLies => "odf-size-lies",
+            Self::DuplicateName => "odf-duplicate-name",
+            Self::NameMismatch => "odf-name-mismatch",
+            Self::XmlNotUtf8 => "odf-xml-not-utf8",
             Self::Unreadable => "odf-unreadable",
         }
     }

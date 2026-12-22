@@ -4,17 +4,19 @@
 //! Pattern: Guard – the archive passes `check` or it is refused with a word ([`Refusal`]); the converter is handed bytes that
 //! kept every bound.
 
+use std::collections::HashSet;
 use std::io::{Cursor, Read};
 
 use zip::ZipArchive;
 
+use crate::header::{declared_entries, local_name};
 use crate::limits::ArchiveLimits;
 use crate::refusal::Refusal;
 
 /// The media type the first part `mimetype` must name.
 pub const TEXT_MIMETYPE: &str = "application/vnd.oasis.opendocument.text";
-/// The parts that are XML and must hold no document type declaration or entity.
-const XML_PARTS: [&str; 4] = ["content.xml", "styles.xml", "meta.xml", "settings.xml"];
+/// Entries whose name ends so are XML: they must be UTF-8 and hold no document type declaration or entity.
+const XML_ENDINGS: [&str; 2] = [".xml", ".rdf"];
 /// Endings of entries that are archives themselves (never opened, never accepted inside an ODF file).
 const ARCHIVE_ENDINGS: [&str; 12] = [
     ".zip", ".odt", ".ods", ".odp", ".odg", ".docx", ".xlsx", ".pptx", ".jar", ".7z", ".rar", ".gz",
@@ -48,27 +50,61 @@ fn contains_ci(hay: &[u8], needle: &[u8]) -> bool {
     lower.windows(needle.len()).any(|w| w == needle)
 }
 
-/// Reads at most `bound` bytes of the entry `name`; `None` when there is no such entry.
-fn part(
+fn is_xml(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    XML_ENDINGS.iter().any(|end| lower.ends_with(end))
+}
+
+/// An XML part must be UTF-8 without a NUL byte (UTF-16 spells a declaration with zero bytes between the letters) and must hold no
+/// document type or entity.
+fn clean_xml(bytes: &[u8]) -> Result<(), Refusal> {
+    if bytes.contains(&0) {
+        return Err(Refusal::XmlNotUtf8);
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| Refusal::XmlNotUtf8)?;
+    if FORBIDDEN_XML
+        .iter()
+        .any(|f| contains_ci(text.as_bytes(), f))
+    {
+        return Err(Refusal::XmlDeclaration);
+    }
+    Ok(())
+}
+
+/// Reads the entry once, up to what its header declared plus one byte, and returns what it really holds. A lying header (the real
+/// size is not the declared one) or a running total past `room` is refused: the converter only meets proven sizes.
+fn proven(
     zip: &mut ZipArchive<Cursor<&[u8]>>,
-    name: &str,
-    bound: u64,
-) -> Result<Option<Vec<u8>>, Refusal> {
-    let Ok(entry) = zip.by_name(name) else {
-        return Ok(None);
-    };
+    index: usize,
+    keep: bool,
+    room: u64,
+) -> Result<(u64, Vec<u8>), Refusal> {
+    let entry = zip.by_index(index).map_err(|_| Refusal::NotZip)?;
+    let declared = entry.size();
+    let cap = declared.min(room).saturating_add(1);
     let mut bytes = Vec::new();
-    entry
-        .take(bound.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .map_err(|_| Refusal::NotZip)?;
-    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > bound {
+    let real = if keep {
+        let read = entry
+            .take(cap)
+            .read_to_end(&mut bytes)
+            .map_err(|_| Refusal::SizeLies)?;
+        u64::try_from(read).unwrap_or(u64::MAX)
+    } else {
+        std::io::copy(&mut entry.take(cap), &mut std::io::sink()).map_err(|_| Refusal::SizeLies)?
+    };
+    if real > room {
         return Err(Refusal::TooLargeUnpacked);
     }
-    Ok(Some(bytes))
+    if real != declared {
+        return Err(Refusal::SizeLies);
+    }
+    Ok((real, bytes))
 }
 
 /// The archive `data` against `limits`.
+///
+/// Two passes: the central directory (names, ratio, declared total), then every entry is read once and must hold exactly the
+/// bytes its header declares (so the converter never meets a size that was only claimed); the XML parts are checked on the way.
 ///
 /// # Errors
 /// The [`Refusal`] that names the first bound or rule the archive breaks.
@@ -77,7 +113,13 @@ pub fn check(data: &[u8], limits: &ArchiveLimits) -> Result<Inventory, Refusal> 
     if zip.len() > limits.entries() {
         return Err(Refusal::TooManyEntries);
     }
-    let (mut total, mut found) = (0_u64, Inventory::default());
+    // the reader keeps one entry per name: fewer listed than declared means two entries shared a name
+    if declared_entries(data).is_some_and(|declared| declared != zip.len()) {
+        return Err(Refusal::DuplicateName);
+    }
+    let (mut declared_total, mut found) = (0_u64, Inventory::default());
+    let mut names = HashSet::new();
+    let mut xml = Vec::new();
     for index in 0..zip.len() {
         let entry = zip.by_index_raw(index).map_err(|_| Refusal::NotZip)?;
         let name = entry.name().to_owned();
@@ -87,6 +129,12 @@ pub fn check(data: &[u8], limits: &ArchiveLimits) -> Result<Inventory, Refusal> 
         if is_archive(&name) {
             return Err(Refusal::NestedArchive);
         }
+        if !names.insert(name.clone()) {
+            return Err(Refusal::DuplicateName);
+        }
+        if local_name(data, entry.header_start()) != Some(name.as_bytes()) {
+            return Err(Refusal::NameMismatch);
+        }
         let (size, packed) = (entry.size(), entry.compressed_size());
         let ratio_broken = size
             .checked_div(packed)
@@ -94,23 +142,38 @@ pub fn check(data: &[u8], limits: &ArchiveLimits) -> Result<Inventory, Refusal> 
         if ratio_broken {
             return Err(Refusal::BombRatio);
         }
-        total = total.saturating_add(size);
-        if total > limits.unpacked() {
+        declared_total = declared_total.saturating_add(size);
+        if declared_total > limits.unpacked() {
             return Err(Refusal::TooLargeUnpacked);
         }
         found.pictures |= name.starts_with("Pictures/");
         found.objects |= name.starts_with("Object ");
+        if is_xml(&name) {
+            xml.push(index);
+        }
     }
-    let mimetype = part(&mut zip, "mimetype", 128)?.ok_or(Refusal::NotOdfText)?;
+    let mut real_total = 0_u64;
+    for index in 0..zip.len() {
+        let keep = xml.contains(&index);
+        let room = limits.unpacked() - real_total;
+        let (real, bytes) = proven(&mut zip, index, keep, room)?;
+        real_total += real;
+        if xml.contains(&index) {
+            clean_xml(&bytes)?;
+        }
+    }
+    let mimetype = zip
+        .by_name("mimetype")
+        .map_err(|_| Refusal::NotOdfText)
+        .and_then(|e| {
+            let mut bytes = Vec::new();
+            e.take(129)
+                .read_to_end(&mut bytes)
+                .map_err(|_| Refusal::NotOdfText)?;
+            Ok(bytes)
+        })?;
     if mimetype != TEXT_MIMETYPE.as_bytes() {
         return Err(Refusal::NotOdfText);
-    }
-    for name in XML_PARTS {
-        if let Some(bytes) = part(&mut zip, name, limits.unpacked())?
-            && FORBIDDEN_XML.iter().any(|f| contains_ci(&bytes, f))
-        {
-            return Err(Refusal::XmlDeclaration);
-        }
     }
     Ok(found)
 }
