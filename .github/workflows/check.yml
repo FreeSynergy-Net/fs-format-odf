@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   check:
-    uses: FreeSynergy-Net/fs-tool-release/.github/workflows/check.yml@e413ae86227ba78f41e957c08f7ad6498f8cdf22
+    uses: FreeSynergy-Net/fs-tool-release/.github/workflows/check.yml@848483427e80e06bcb2e39145517eec36ffc3e63
     # with:
     #   working-directory: "."
     #   apt-packages: "libssl-dev"
