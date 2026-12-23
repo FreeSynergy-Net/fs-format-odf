@@ -4,8 +4,9 @@
 
 use std::io::Write;
 
+use fs_format_odf::Refusal;
 use fs_format_odf::archive::{TEXT_MIMETYPE, check};
-use fs_format_odf::{ArchiveLimits, HARD_ENTRIES, HARD_RATIO, HARD_UNPACKED, Refusal};
+use fs_lib_archive_guard::{Limits, Refusal as Guard};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -38,8 +39,8 @@ fn ok_parts<'a>(extra: &[(&'a str, &'a [u8])]) -> Vec<(&'a str, &'a [u8])> {
     parts
 }
 
-fn limits() -> ArchiveLimits {
-    ArchiveLimits::new(100, 100, 1024 * 1024)
+fn limits() -> Limits {
+    Limits::new(100, 100, 1024 * 1024)
 }
 
 #[test]
@@ -59,7 +60,10 @@ fn a_plain_text_document_passes_and_pictures_are_noticed() {
 
 #[test]
 fn garbage_is_no_zip_and_another_mimetype_is_no_text_document() {
-    assert_eq!(check(b"not a zip", &limits()), Err(Refusal::NotZip));
+    assert_eq!(
+        check(b"not a zip", &limits()),
+        Err(Refusal::Guard(Guard::NotZip))
+    );
     let other = zip_of(&[(
         "mimetype",
         b"application/vnd.oasis.opendocument.spreadsheet",
@@ -71,16 +75,23 @@ fn garbage_is_no_zip_and_another_mimetype_is_no_text_document() {
 
 #[test]
 fn too_many_entries_are_refused() {
-    let few = ArchiveLimits::new(2, 100, 1024 * 1024);
+    let few = Limits::new(2, 100, 1024 * 1024);
     let data = zip_of(&ok_parts(&[("a.xml", b"<a/>")]));
-    assert_eq!(check(&data, &few), Err(Refusal::TooManyEntries));
+    assert_eq!(
+        check(&data, &few),
+        Err(Refusal::Guard(Guard::TooManyEntries))
+    );
 }
 
 #[test]
 fn a_name_that_leaves_the_archive_is_refused() {
     for name in ["../evil.xml", "/etc/passwd", "a/../../b", "a\\b"] {
         let data = zip_of(&ok_parts(&[(name, b"x")]));
-        assert_eq!(check(&data, &limits()), Err(Refusal::PathOutside), "{name}");
+        assert_eq!(
+            check(&data, &limits()),
+            Err(Refusal::Guard(Guard::PathOutside)),
+            "{name}"
+        );
     }
 }
 
@@ -90,7 +101,7 @@ fn an_archive_inside_the_archive_is_refused() {
         let data = zip_of(&ok_parts(&[(name, b"PK")]));
         assert_eq!(
             check(&data, &limits()),
-            Err(Refusal::NestedArchive),
+            Err(Refusal::Guard(Guard::NestedArchive)),
             "{name}"
         );
     }
@@ -108,7 +119,10 @@ fn a_document_type_or_an_entity_is_refused_in_any_xml_part() {
             ("styles.xml", xml),
             ("content.xml", b"<a/>"),
         ]);
-        assert_eq!(check(&data, &limits()), Err(Refusal::XmlDeclaration));
+        assert_eq!(
+            check(&data, &limits()),
+            Err(Refusal::Guard(Guard::XmlDeclaration))
+        );
     }
 }
 
@@ -116,32 +130,34 @@ fn a_document_type_or_an_entity_is_refused_in_any_xml_part() {
 fn a_zip_bomb_and_a_too_large_unpacking_are_refused() {
     let zeros = vec![0_u8; 2 * 1024 * 1024];
     let bomb = zip_of(&ok_parts(&[("big.bin", &zeros)]));
-    let wide = ArchiveLimits::new(100, 100, 64 * 1024 * 1024);
-    assert_eq!(check(&bomb, &wide), Err(Refusal::BombRatio));
+    let wide = Limits::new(100, 100, 64 * 1024 * 1024);
+    assert_eq!(check(&bomb, &wide), Err(Refusal::Guard(Guard::BombRatio)));
     let noisy: Vec<u8> = (0..4096_u32)
         .map(|i| u8::try_from(i * 7919 % 251).unwrap())
         .collect();
     let large = zip_of(&ok_parts(&[("big.bin", &noisy)]));
-    let small = ArchiveLimits::new(100, 100, 1024);
-    assert_eq!(check(&large, &small), Err(Refusal::TooLargeUnpacked));
-}
-
-#[test]
-fn no_profile_lifts_a_floor() {
-    let asked = ArchiveLimits::new(usize::MAX, u64::MAX, u64::MAX);
-    assert_eq!(asked.entries(), HARD_ENTRIES);
-    assert_eq!(asked.ratio(), HARD_RATIO);
-    assert_eq!(asked.unpacked(), HARD_UNPACKED);
+    let small = Limits::new(100, 100, 1024);
+    assert_eq!(
+        check(&large, &small),
+        Err(Refusal::Guard(Guard::TooLargeUnpacked))
+    );
 }
 
 #[test]
 fn every_refusal_is_a_word_and_the_bounds_are_too_large_not_broken() {
     use fs_kernel_interfaces::object::FormatProblem;
-    assert_eq!(Refusal::BombRatio.code(), "odf-bomb-ratio");
-    assert_eq!(Refusal::TooManyEntries.problem(), FormatProblem::TooLarge);
-    assert_eq!(Refusal::NotZip.problem(), FormatProblem::NotThisFormat);
+    assert_eq!(Refusal::Guard(Guard::BombRatio).code(), "odf-bomb-ratio");
+    assert_eq!(Refusal::NotOdfText.code(), "odf-not-text");
     assert_eq!(
-        Refusal::XmlDeclaration.problem(),
+        Refusal::Guard(Guard::TooManyEntries).problem(),
+        FormatProblem::TooLarge
+    );
+    assert_eq!(
+        Refusal::Guard(Guard::NotZip).problem(),
+        FormatProblem::NotThisFormat
+    );
+    assert_eq!(
+        Refusal::Guard(Guard::XmlDeclaration).problem(),
         FormatProblem::Broken("odf-xml-declaration".into())
     );
 }
@@ -164,7 +180,10 @@ fn a_lying_size_in_the_central_directory_is_refused() {
     let name_at = last(&data, b"big.bin");
     assert!(at < name_at);
     data[at + 24..at + 28].copy_from_slice(&100_u32.to_le_bytes());
-    assert_eq!(check(&data, &limits()), Err(Refusal::SizeLies));
+    assert_eq!(
+        check(&data, &limits()),
+        Err(Refusal::Guard(Guard::SizeLies))
+    );
 }
 
 #[test]
@@ -173,7 +192,10 @@ fn two_entries_with_one_name_are_refused() {
     while let Some(at) = data.windows(5).position(|w| w == b"b.xml") {
         data[at] = b'a';
     }
-    assert_eq!(check(&data, &limits()), Err(Refusal::DuplicateName));
+    assert_eq!(
+        check(&data, &limits()),
+        Err(Refusal::Guard(Guard::DuplicateName))
+    );
 }
 
 #[test]
@@ -181,7 +203,10 @@ fn a_name_that_differs_between_the_two_headers_is_refused() {
     let mut data = zip_of(&ok_parts(&[("b.xml", b"<b/>")]));
     let central = last(&data, b"b.xml");
     data[central] = b'c';
-    assert_eq!(check(&data, &limits()), Err(Refusal::NameMismatch));
+    assert_eq!(
+        check(&data, &limits()),
+        Err(Refusal::Guard(Guard::NameMismatch))
+    );
 }
 
 #[test]
@@ -191,9 +216,18 @@ fn a_utf16_part_and_a_doctype_in_the_manifest_are_refused() {
         .flat_map(u16::to_le_bytes)
         .collect();
     let data = zip_of(&ok_parts(&[("content2.xml", &utf16)]));
-    assert_eq!(check(&data, &limits()), Err(Refusal::XmlNotUtf8));
+    assert_eq!(
+        check(&data, &limits()),
+        Err(Refusal::Guard(Guard::XmlNotUtf8))
+    );
     let latin = zip_of(&ok_parts(&[("a.xml", &[b'<', b'a', 0xe9, b'/', b'>'])]));
-    assert_eq!(check(&latin, &limits()), Err(Refusal::XmlNotUtf8));
+    assert_eq!(
+        check(&latin, &limits()),
+        Err(Refusal::Guard(Guard::XmlNotUtf8))
+    );
     let manifest = zip_of(&ok_parts(&[("META-INF/manifest.xml", b"<!DOCTYPE m><m/>")]));
-    assert_eq!(check(&manifest, &limits()), Err(Refusal::XmlDeclaration));
+    assert_eq!(
+        check(&manifest, &limits()),
+        Err(Refusal::Guard(Guard::XmlDeclaration))
+    );
 }

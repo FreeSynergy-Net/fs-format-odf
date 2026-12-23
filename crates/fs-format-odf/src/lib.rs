@@ -10,16 +10,10 @@
 #![warn(clippy::pedantic)]
 
 pub mod archive;
-mod header;
-mod limits;
 mod odf;
 mod refusal;
 mod spec;
 
-pub use limits::{
-    ArchiveLimits, DEFAULT_ENTRIES, DEFAULT_RATIO, DEFAULT_UNPACKED, HARD_ENTRIES, HARD_RATIO,
-    HARD_UNPACKED,
-};
 pub use odf::{OdfText, TEXT_MEDIA_TYPE};
 pub use refusal::Refusal;
 pub use spec::{LOSES, SEALED, SHAPE, spec};

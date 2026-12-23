@@ -9,3 +9,4 @@ What is left to complete THIS repo (English; public).
 - [ ] 23.12. Entry in `.fs/preapproved.toml` of fs-tool-release (C7, needs both advisors' rows) and the allowed-sources line of the registry
 - [ ] 23.12. The export workflow `document.export` over `records.exchange@1` names this package until the format directory resolver exists (fs-module-document, fs-writers); then one `fs-starter fs-writers` run shows list, editor and export together
 - [ ] 23.12. Platforms (CLAUDE.md section 4): no OS call in the core crate; keep wasm32-unknown-unknown and wasm32-wasip2 in sight
+- [ ] 23.12. Cargo.lock: the library `fs-lib-archive-guard` 0.0.1 is not in the registry index yet (the head was built with a local `--config patch.freesynergy...`); when it is indexed, refresh the lock and the pin (`pin-refs.sh`) and rerun the gates before any push.

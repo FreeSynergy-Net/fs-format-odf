@@ -15,9 +15,9 @@ use fs_kernel_interfaces::object::{
 };
 
 use crate::archive::{Inventory, check};
-use crate::limits::ArchiveLimits;
 use crate::refusal::Refusal;
 use crate::spec::{LOSES, SHAPE, spec};
+use fs_lib_archive_guard::Limits;
 
 /// The media type of the text the reading makes and the writing takes.
 pub const TEXT_MEDIA_TYPE: &str = "text/markdown";
@@ -93,7 +93,7 @@ impl Format for OdfText {
         if u64::try_from(data.len()).unwrap_or(u64::MAX) > limits.bytes {
             return Err(FormatProblem::TooLarge);
         }
-        let found = check(&data, &ArchiveLimits::for_reading(limits)).map_err(Refusal::problem)?;
+        let found = check(&data, &Limits::for_input(limits.bytes)).map_err(Refusal::problem)?;
         let doc = ferrodoc::parse(&data, ferrodoc::Format::Odt)
             .map_err(|_| Refusal::Unreadable.problem())?;
         let text = ferrodoc::render(&doc, ferrodoc::Format::Markdown)
