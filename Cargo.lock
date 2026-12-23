@@ -353,6 +353,7 @@ dependencies = [
  "ferrodoc",
  "fs-kernel-formats",
  "fs-kernel-interfaces",
+ "fs-lib-archive-guard",
  "zip 2.6.1",
 ]
 
@@ -450,6 +451,15 @@ dependencies = [
  "unicode-normalization",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "fs-lib-archive-guard"
+version = "0.0.1"
+source = "registry+https://github.com/FreeSynergy-Net/fs-crates"
+checksum = "0f3102124bf394d97646b73fdd6f2ebb45e5a48ee3d4f5e8c8f94482bc87816d"
+dependencies = [
+ "zip 2.6.1",
 ]
 
 [[package]]
