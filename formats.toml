@@ -1,0 +1,18 @@
+# The header lines of the sheet (`format = "fsp/1"` and the role word) follow when the role word of a format sheet is decided with the owner of
+# fs-format-fsp: fsp/1 knows only program and module today, so this file is read by nobody yet.
+
+# OpenDocument text (.odt). The file is a zip archive whose FIRST entry is stored uncompressed and named `mimetype`; its content is the media
+# type, so the bytes from offset 38 are the media type string (the zip header and the name `mimetype` come before). The rule below is that string.
+[[formats]]
+media_type = "application/vnd.oasis.opendocument.text"
+endings = ["odt"]
+reads = false     # no reader or writer package exists yet (card in the CHECKLIST)
+writes = false
+shapes = ["documents"]   # the kind key of the module document (its object is Writing)
+standard = "OpenDocument Format 1.3 (OASIS and ISO/IEC 26300)"
+open = "Specification"
+open_reason = "OASIS standard and ISO/IEC 26300, free to implement, many independent implementations."
+loses = []
+reads_features = []
+families = ["text"]
+magic = [[38, "6170706c69636174696f6e2f766e642e6f617369732e6f70656e646f63756d656e742e74657874"]]
