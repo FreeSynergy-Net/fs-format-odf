@@ -2,6 +2,10 @@
 
 Version = tag.
 
+## Unreleased
+
+- (AI help, Claude Sonnet 5.5) The registry index is the sparse index of the Repository (R5): config, lock and CI patch name it; no code change.
+
 ## 0.0.1
 - Working version, only lightly tested, may change. Written with AI help (Claude Sonnet 5.5).
 - Changed (AI-written, Claude Sonnet 5.5, C15; WR-9; breaking in a not yet released package): the archive checks are the shared guard `fs-lib-archive-guard` (zip containers; one source for ODF and DOCX). `archive.rs` keeps the ODF facts as data (`POLICY`) and the type rule (the part `mimetype`); `limits.rs`, `header.rs` and the generic refusal words are gone (`Refusal::Guard(..)` carries them, codes stay `odf-<word>`). New refusals from the guard: zip64, encrypted entries, methods other than stored/deflate, an ambiguous end record, a `:` in a name, a nested archive by its magic bytes.
